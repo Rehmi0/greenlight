@@ -3,7 +3,7 @@
 One issue per day, each closed by a pull request.
 
 ## Week 2: first learning agent (single intersection)
-1. Wrap a single RESCO intersection as a Gymnasium environment for training.
+1. Wrap a single RESCO intersection as a Gymnasium environment for training. Done: `greenlight.envs.SignalEnv`.
 2. Train a DQN agent (Stable-Baselines3) on cologne1 with the queue-length reward.
 3. Evaluate the trained agent with the same runner and seeds as the baselines.
 4. Try two other rewards (waiting-time change, pressure) and compare.
