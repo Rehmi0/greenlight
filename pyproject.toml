@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Amina Bibi Akram" }]
-dependencies = ["eclipse-sumo==1.29.0", "sumo-rl==1.4.5"]
+dependencies = ["eclipse-sumo==1.29.0", "sumo-rl==1.4.5", "gymnasium>=0.28"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
