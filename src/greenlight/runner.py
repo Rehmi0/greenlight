@@ -6,9 +6,14 @@ import os
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from pathlib import Path
 
 from .scenarios import SCENARIOS
+
+# Signal timing rules shared by every controller, baseline or learned, so results are comparable.
+DELTA_TIME = 5   # seconds between decisions
+YELLOW_TIME = 3
+MIN_GREEN = 5
+MAX_GREEN = 60   # passed to sumo-rl, which (as of 1.4.5) does not enforce it
 
 
 @dataclass
@@ -22,7 +27,7 @@ class EpisodeResult:
     mean_waiting_s: float      # time spent stopped
 
 
-def _read_tripinfo(path: str) -> tuple[int, float, float, float]:
+def read_tripinfo(path: str) -> tuple[int, float, float, float]:
     root = ET.parse(path).getroot()
     trips = root.findall("tripinfo")
     if not trips:
@@ -34,28 +39,54 @@ def _read_tripinfo(path: str) -> tuple[int, float, float, float]:
     return n, delay, duration, waiting
 
 
-def run_episode(scenario_name: str, controller, seed: int = 0, delta_time: int = 5, seconds: int | None = None) -> EpisodeResult:
+def tripinfo_cmd(path: str) -> str:
+    """SUMO options that record every trip, including ones still on the road when the hour ends."""
+    return f"--tripinfo-output {path} --tripinfo-output.write-unfinished"
+
+
+def make_sumo_env(
+    scenario_name: str,
+    seed: int = 0,
+    delta_time: int = DELTA_TIME,
+    seconds: int | None = None,
+    fixed_ts: bool = False,
+    single_agent: bool = False,
+    reward_fn="diff-waiting-time",
+    tripinfo: str | None = None,
+):
+    """Build a sumo-rl environment for a scenario with Greenlight's standard settings."""
     scenario = SCENARIOS[scenario_name]()
-    num_seconds = seconds or scenario.seconds
     from sumo_rl import SumoEnvironment  # SUMO_HOME is set by SCENARIOS
 
+    return SumoEnvironment(
+        net_file=scenario.net_file,
+        route_file=scenario.route_file,
+        begin_time=scenario.begin,
+        num_seconds=seconds or scenario.seconds,
+        delta_time=delta_time,
+        yellow_time=YELLOW_TIME,
+        min_green=MIN_GREEN,
+        max_green=MAX_GREEN,
+        single_agent=single_agent,
+        reward_fn=reward_fn,
+        fixed_ts=fixed_ts,
+        sumo_seed=seed,
+        use_gui=False,
+        sumo_warnings=False,
+        additional_sumo_cmd=tripinfo_cmd(tripinfo) if tripinfo else None,
+    )
+
+
+def run_episode(scenario_name: str, controller, seed: int = 0, delta_time: int = DELTA_TIME, seconds: int | None = None) -> EpisodeResult:
     with tempfile.TemporaryDirectory() as tmp:
         tripinfo = os.path.join(tmp, "tripinfo.xml")
-        env = SumoEnvironment(
-            net_file=scenario.net_file,
-            route_file=scenario.route_file,
-            begin_time=scenario.begin,
-            num_seconds=num_seconds,
+        env = make_sumo_env(
+            scenario_name,
+            seed=seed,
             delta_time=delta_time,
-            yellow_time=3,
-            min_green=5,
-            max_green=60,
-            single_agent=False,
+            seconds=seconds,
             fixed_ts=controller.uses_fixed_program,
-            sumo_seed=seed,
-            use_gui=False,
-            sumo_warnings=False,
-            additional_sumo_cmd=f"--tripinfo-output {tripinfo} --tripinfo-output.write-unfinished",
+            tripinfo=tripinfo,
         )
         try:
             env.reset()
@@ -64,5 +95,5 @@ def run_episode(scenario_name: str, controller, seed: int = 0, delta_time: int =
                 _obs, _rew, done, _info = env.step(controller.act(env))
         finally:
             env.close()
-        trips, delay, duration, waiting = _read_tripinfo(tripinfo)
+        trips, delay, duration, waiting = read_tripinfo(tripinfo)
     return EpisodeResult(scenario_name, controller.name, seed, trips, delay, duration, waiting)
